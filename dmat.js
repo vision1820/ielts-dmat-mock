@@ -241,7 +241,7 @@ function renderDMAT(app){
      return `<section class="group"><div class="q${done?(ok?" ok":" bad"):""}"><span class="qn">${i+1}</span><div class="qb">
        <div>${q.stem}</div>${q.visual&&!(sec.id==="G"&&i>0&&qs[i-1].visual===q.visual)?q.visual:(q.visual?`<p class="note">Use the table above.</p>`:"")}
        <div class="opts${sec.id==="F"?" optgrid":""}${sec.id==="L"?" optrow":""}" role="radiogroup">${q.opts.map((o,j)=>{const cls=done?(j===q.ans?" right":(String(v)===String(j)?" wrong":"")):"";
-         return `<label class="opt${cls}"><input type="radio" name="r-${k}" id="q-${k}-${j}" data-k="${k}" value="${j}" ${String(v)===String(j)?"checked":""} ${done?"disabled":""}><span class="L">${LET[j]}</span><span>${o}</span></label>`}).join("")}</div>
+         return `<label class="opt${cls}"><input type="radio" name="r-${k}" id="q-${k}-${j}" data-k="${k}" value="${j}" ${String(v)===String(j)?"checked":""} ${done?"disabled":""}>${sec.id==="L"?"":`<span class="L">${LET[j]}</span>`}<span>${o}</span></label>`}).join("")}</div>
        ${done?`<div class="why">${ok?"":`<span class="key">Answer: ${LET[q.ans]}. </span>`}${q.why}${q.solution||""}</div>`:""}
      </div></div></section>`}).join("")}</div>
    <div class="row" style="justify-content:space-between">${(()=>{const ix=DSECS.indexOf(sec);return (ix>0?`<button class="btn" type="button" data-dt="${DSECS[ix-1].id}">← ${esc(DSECS[ix-1].title)}</button>`:"<span></span>")+(ix<DSECS.length-1?`<button class="btn" type="button" data-dt="${DSECS[ix+1].id}">${esc(DSECS[ix+1].title)} →</button>`:"")})()}</div>
