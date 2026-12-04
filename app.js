@@ -211,13 +211,23 @@ function renderListening(sec){
    `<div class="tabs" role="tablist">${LISTEN.map((p,k)=>`<button type="button" role="tab" data-lt="${k}" aria-selected="${k===i}">${p.title} <span class="note mono">${p.range.replace("Questions ","Q")}</span></button>`).join("")}</div>
    <div class="player" id="player"><button class="btn primary" type="button" id="play" ${canPlay?"":"disabled"}>${played&&!done&&!S.ui.replay?"Played":"▶ Play "+part.title}</button><button class="btn" type="button" id="stop" hidden>Stop</button><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="status" id="pstatus">${esc(part.context)}</span>
    <label class="note" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="replay" ${S.ui.replay?"checked":""}> Allow replays (practice)</label></div>
+   <div class="vctl row" style="gap:10px;align-items:center;flex-wrap:wrap">
+    <label class="note" style="display:flex;gap:6px;align-items:center">Speed <select id="vrate">${[["0.8","Slow (practice)"],["0.95","Exam speed"],["1.08","Fast (challenge)"]].map(([v,l])=>`<option value="${v}" ${String(S.ui.vrate||"0.95")===v?"selected":""}>${l}</option>`).join("")}</select></label>
+    <label class="note" style="display:flex;gap:6px;align-items:center">Voice <select id="vpick" style="max-width:260px"></select></label>
+    <button class="btn sm ghost" type="button" id="vtest">🔊 Test voice</button>
+   </div>
+   <p class="note" id="vtip" hidden>Your browser only has basic voices, so the audio may sound robotic. For a natural voice, open this page in <b>Google Chrome</b> (uses “Google UK English”) or <b>Microsoft Edge</b> (has “Natural” voices). On a Mac you can also add a better voice: System Settings → Accessibility → Spoken Content → System voice → Manage Voices → English (UK) → download <b>Daniel</b> or <b>Serena (Premium)</b>, then reload this page.</p>
    <div class="stack" id="lq">${groupsHTML(part.groups,"L",done)}</div>
    ${done?`<details class="tx"><summary>Transcript · ${part.title}</summary>${part.script.map(([s,t])=>`<p><b>${esc(part.speakers[s].name)}</b>${esc(t)}</p>`).join("")}</details>`:""}
    <div class="row" style="justify-content:space-between">${i>0?`<button class="btn" type="button" data-lt="${i-1}">← ${LISTEN[i-1].title}</button>`:"<span></span>"}${i<3?`<button class="btn" type="button" data-lt="${i+1}">${LISTEN[i+1].title} →</button>`:""}</div>
-   <p class="note">Read the questions before you press Play. The audio uses a Claude voice where available, and your browser's voice otherwise. The transcript appears after you submit.</p>`;
+   <p class="note">Read the questions before you press Play. The audio uses a Claude voice where available. Otherwise it uses the most natural English voice your browser has, with British accents first. Pick a speed and voice below. The transcript appears after you submit.</p>`;
   $$("[data-lt]",sec).forEach(b=>b.addEventListener("click",()=>{S.ui.ltab=+b.dataset.lt;save();render();window.scrollTo(0,0)}));
   $("#replay",sec).addEventListener("change",e=>{S.ui.replay=e.target.checked;save();render()});
   $("#play",sec).addEventListener("click",()=>playPart(i));
+  $("#vrate",sec).addEventListener("change",e=>{S.ui.vrate=e.target.value;save();});
+  $("#vpick",sec).addEventListener("change",e=>{S.ui.vpick=e.target.value;save();});
+  $("#vtest",sec).addEventListener("click",testVoice);
+  fillVoicePicker();
   $("#stop",sec).addEventListener("click",()=>{stopAudio();});
   bindAnswers($("#lq",sec));
   bindHead(sec,"L",submitListening,()=>{clearAnswers("L");delete S.done.L;delete S.timers.L;delete S.results.listening;S.played={};S.set.L=(S.set.L+1)%LSETS.length;S.ui.ltab=0;save();render();toast(`New listening test loaded (Test ${S.set.L+1})`)});
@@ -236,7 +246,7 @@ function playPart(i){
   const part=LISTEN[i]; audio.part=i;
   if(TTS && !ttsOff){
     audio.mode="tts"; setPlaying(true,`Starting ${part.title}…`); markPlayed(i);
-    TTS.speak(part.script.map(([s,t],k)=>({text:t,voice:part.speakers[s].voice,language:"en",id:`p${i}l${k}`})),{rate:1})
+    TTS.speak(part.script.map(([s,t],k)=>({text:t,voice:part.speakers[s].voice,language:"en",id:`p${i}l${k}`})),{rate:vRate()})
       .then(()=>{audio.mode=null;setPlaying(false,`${part.title} finished. Check your answers.`);refreshPlay();})
       .catch(e=>{audio.mode=null;setPlaying(false);
         const c=e&&e.code;
@@ -247,18 +257,65 @@ function playPart(i){
       });
   } else playBrowser(i);
 }
+/* browser voices: rank by naturalness, never use novelty voices, no pitch shifting */
+const NOVELTY=/albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|junior|ralph|fred|kathy|princess|deranged|hysterical|eddy|flo\b|grandma|grandpa|reed|rocko|sandy|shelley|espeak|compact/i;
+const FEM=/female|woman|serena|kate|martha|stephanie|sonia|libby|maisie|hollie|bella|abbie|olivia|mia|karen|catherine|natasha|moira|emily|samantha|ava|allison|susan|zoe|noelle|joanna|jenny|aria|michelle|sara|nancy|amy|emma|tessa|veena|heera|neerja|isla|fiona|victoria|vicki|nicky|kathleen|shelby|siri.*(voice 2|voice 4)/i;
+const MAL=/\bmale\b|daniel|arthur|oliver|ryan|thomas|alfie|elliot|ethan|noah|george|lee|william|james|connor|alex|tom\b|evan|nathan|aaron|guy|davis|tony|brian|christopher|eric|rishi|prabhat|gordon|liam|jamie|reed|siri.*(voice 1|voice 3)/i;
+function vGender(v){const n=v.name.replace(/english|united kingdom|\(.*?\)/gi," "); if(/female/i.test(v.name)) return "f"; if(/\bmale\b/i.test(v.name)) return "m"; if(FEM.test(n)) return "f"; if(MAL.test(n)) return "m"; return "?";}
+function vScore(v){let s=0; const n=v.name, l=(v.lang||"").replace("_","-");
+  if(/natural|neural/i.test(n)) s+=60; if(/online/i.test(n)) s+=20; if(/premium/i.test(n)) s+=55; if(/enhanced/i.test(n)) s+=45;
+  if(/^google/i.test(n)) s+=35; if(/siri/i.test(n)) s+=40;
+  if(/^en-GB/i.test(l)) s+=25; else if(/^en-(AU|IE|NZ)/i.test(l)) s+=14; else if(/^en-US/i.test(l)) s+=8; else if(/^en-IN/i.test(l)) s+=5;
+  if(/daniel|serena|kate|arthur|martha|stephanie|oliver|jamie|sonia|ryan|libby|thomas|karen|moira|samantha|ava/i.test(n)) s+=10;
+  return s;}
+let VOICES=[];
+function loadVoices(){const ss=window.speechSynthesis; if(!ss) return [];
+  VOICES=ss.getVoices().filter(v=>/^en/i.test(v.lang)&&!NOVELTY.test(v.name)).sort((a,b)=>vScore(b)-vScore(a)); return VOICES;}
+if(window.speechSynthesis){loadVoices(); window.speechSynthesis.addEventListener?.("voiceschanged",()=>{loadVoices(); fillVoicePicker();});}
+function vLabel(v){const l=(v.lang||"").replace("_","-"), acc={"en-GB":"British","en-US":"American","en-AU":"Australian","en-IE":"Irish","en-NZ":"New Zealand","en-IN":"Indian","en-CA":"Canadian","en-ZA":"South African"}[l]||l; return `${v.name.replace(/\s*\(.*?\)\s*/g," ").replace(/Microsoft\s*/,"").trim()} · ${acc}`;}
+/* speakers: airy = woman, rounded = man, buttery = woman, glassy = narrator (man) */
+const VGEN={airy:"f",buttery:"f",rounded:"m",glassy:"m"};
+function castVoices(part){
+  if(!VOICES.length) loadVoices();
+  const keys=Object.keys(part.speakers), used=new Set(), cast={};
+  const pref=S.ui.vpick&&VOICES.find(v=>v.name===S.ui.vpick);
+  const pool=g=>VOICES.filter(v=>vGender(v)===g);
+  keys.forEach((k,idx)=>{const g=VGEN[part.speakers[k].voice]||"?";
+    let v=(idx===0&&pref)?pref:null;
+    if(!v) v=pool(g).find(x=>!used.has(x.name)) || VOICES.find(x=>!used.has(x.name)&&vGender(x)!==(g==="f"?"m":"f")) || VOICES.find(x=>!used.has(x.name)) || pref || VOICES[0] || null;
+    if(v) used.add(v.name); cast[k]=v;});
+  return cast;}
+/* split long lines into sentences: Chrome cuts off utterances longer than ~15 s */
+function chunks(t){const parts=[]; (t.match(/[^.!?]+[.!?]+["'’”)]*\s*|[^.!?]+$/g)||[t]).forEach(p=>{p=p.trim(); if(!p) return; if(p.length>220){ (p.match(/[^,;:]+[,;:]?\s*/g)||[p]).forEach(x=>{const l=parts[parts.length-1]; x=x.trim(); if(l&&l.length+x.length<150&&!/[.!?]$/.test(l)) parts[parts.length-1]=l+" "+x; else parts.push(x);}); } else parts.push(p);}); const out=[]; parts.forEach(p=>{const l=out[out.length-1]; if(l&&l.length<50&&l.length+p.length<170) out[out.length-1]=l+" "+p; else out.push(p);}); return out;}
+/* make spelled letters sound right: "O, K, A, F" -> each letter clearly */
+function speakable(t){return t.replace(/\b([A-Z])(?=,\s[A-Z]\b|\.\s*$|\.)/g,(m,c)=>c==="A"?"Ay":c);}
+function vRate(){return +(S.ui.vrate||0.95);}
 function playBrowser(i){
   const part=LISTEN[i], ss=window.speechSynthesis;
   if(!ss||ttsOff){ delete S.played[i]; save(); setPlaying(false,"Audio isn't available in this browser. Open the transcript after submitting, or try another browser."); refreshPlay(); return; }
   ss.cancel(); audio.mode="browser"; markPlayed(i); setPlaying(true,`Playing ${part.title}…`);
-  const vs=ss.getVoices().filter(v=>/^en/i.test(v.lang)); const keys=Object.keys(part.speakers);
-  part.script.forEach(([s,t],k)=>{const u=new SpeechSynthesisUtterance(t); const idx=keys.indexOf(s);
-    if(vs.length) u.voice=vs[(idx*2)%vs.length]; u.lang=(u.voice&&u.voice.lang)||"en-GB"; u.rate=.95; u.pitch=[1,.85,1.15,1.05][idx%4];
-    u.onstart=()=>onAudioLine(`p${i}l${k}`);
-    if(k===part.script.length-1) u.onend=()=>{audio.mode=null;setPlaying(false,`${part.title} finished. Check your answers.`);refreshPlay();};
-    ss.speak(u);});
+  const cast=castVoices(part), tok=++audio.n, q=[];
+  part.script.forEach(([s,t],k)=>{const cs=chunks(speakable(t)); cs.forEach((c,j)=>q.push({text:c,v:cast[s],line:k,gap:j===cs.length-1?650:180}));});
+  let n=0;
+  const next=()=>{ if(tok!==audio.n||audio.mode!=="browser") return;
+    if(n>=q.length){audio.mode=null;setPlaying(false,`${part.title} finished. Check your answers.`);refreshPlay();return;}
+    const it=q[n++], u=new SpeechSynthesisUtterance(it.text);
+    if(it.v){u.voice=it.v; u.lang=it.v.lang;} else u.lang="en-GB";
+    u.rate=vRate(); u.pitch=1;
+    let doneOnce=false; const fin=()=>{ if(doneOnce) return; doneOnce=true; clearTimeout(dog); setTimeout(next,it.gap); };
+    const dog=setTimeout(fin, 4000+it.text.length*130/u.rate); /* safety net if a voice never fires onend */
+    u.onstart=()=>onAudioLine(`p${i}l${it.line}`); u.onend=fin; u.onerror=e=>{ if(e.error==="interrupted"||e.error==="canceled") {clearTimeout(dog); return;} fin(); };
+    ss.speak(u); };
+  setTimeout(next,150);
 }
-function stopAudio(){ if(audio.mode==="tts"&&TTS){TTS.stop().catch(()=>{});} if(audio.mode==="browser"&&window.speechSynthesis){window.speechSynthesis.cancel();} if(window.speechSynthesis&&audio.mode==="browser"){} audio.mode=null; setPlaying(false); }
+function stopAudio(){ audio.n++; if(audio.mode==="tts"&&TTS){TTS.stop().catch(()=>{});} if(window.speechSynthesis){window.speechSynthesis.cancel();} audio.mode=null; setPlaying(false); }
+function fillVoicePicker(){const sel=$("#vpick"); if(!sel) return; if(TTS&&!ttsOff){sel.closest(".vctl").hidden=true; return;}
+  if(!VOICES.length) loadVoices();
+  sel.innerHTML=`<option value="">Auto: most natural available</option>`+VOICES.slice(0,25).map(v=>`<option value="${esc(v.name)}" ${S.ui.vpick===v.name?"selected":""}>${esc(vLabel(v))}</option>`).join("");
+  const tip=$("#vtip"); if(tip){ const good=VOICES.some(v=>vScore(v)>=60); tip.hidden=good; }}
+function testVoice(){ stopAudio(); const ss=window.speechSynthesis; if(TTS&&!ttsOff){TTS.speak("Good morning. You will hear a conversation between two people.",{voice:"glassy",language:"en",rate:vRate()}).catch(()=>{});return;}
+  if(!ss){toast("Audio isn't available in this browser.");return;} const v=S.ui.vpick?VOICES.find(x=>x.name===S.ui.vpick):VOICES[0];
+  const u=new SpeechSynthesisUtterance("Good morning. You will hear a conversation between a receptionist and a caller. First, you have some time to look at questions one to five."); if(v){u.voice=v;u.lang=v.lang;} u.rate=vRate(); ss.speak(u);}
 function refreshPlay(){const pl=$("#play"); if(!pl||audio.part==null) return; const i=audio.part, part=LISTEN[i]; const can=S.done.L||S.ui.replay||!S.played[i]; pl.disabled=!can; pl.textContent=can?"▶ Play "+part.title:"Played";}
 
 /* ---------- Reading ---------- */
@@ -441,8 +498,8 @@ function micClick(id){
   DICT.start({language:"en"}).catch(e=>{ dictTarget=null; dictState="idle"; const c=e&&e.code; if(c==="not_granted"||c==="unavailable"){DICT=null;toast("Microphone isn't available here. Type your answers instead.");} else if(c==="rate_limited"){toast("The microphone is busy. Try again in a moment.");} paintMics(); });
 }
 function sayQ(text,btn){
-  if(TTS&&!ttsOff){ TTS.speak(text,{voice:"buttery",language:"en"}).catch(e=>{ if(e&&e.code==="not_granted") ttsOff=true; }); return; }
-  const ss=window.speechSynthesis; if(!ss||ttsOff) {toast("Read the question on screen.");return;} ss.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang="en-GB"; u.rate=.95; ss.speak(u);
+  if(TTS&&!ttsOff){ TTS.speak(text,{voice:"buttery",language:"en",rate:vRate()}).catch(e=>{ if(e&&e.code==="not_granted") ttsOff=true; }); return; }
+  const ss=window.speechSynthesis; if(!ss||ttsOff) {toast("Read the question on screen.");return;} ss.cancel(); if(!VOICES.length) loadVoices(); const v=(S.ui.vpick&&VOICES.find(x=>x.name===S.ui.vpick))||VOICES[0]; const u=new SpeechSynthesisUtterance(text); if(v){u.voice=v;u.lang=v.lang;}else u.lang="en-GB"; u.rate=vRate(); u.pitch=1; ss.speak(u);
 }
 function spItem(id,q,rows=4){
   const v=S.speak[id]||"";
